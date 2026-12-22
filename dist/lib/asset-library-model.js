@@ -261,6 +261,59 @@ export function mapLifecycle(raw) {
   };
 }
 
+// Pipeline annotations (tools/asset_pipeline/lifecycle.py annotate): an append-only list of dated entries on a
+// revision. An entry's fields may hold note, source and creator text, and it may confirm a lineage parent or change
+// kind. The pipeline never overwrites a recorded revision field; `filled` names the empty ones an entry filled in, so
+// an annotation is often the only place its text appears. Shown newest first; an entry with nothing to show is skipped.
+const ANNOTATION_FIELD_LABELS = { note: 'note', source: 'source', creator: 'creator' };
+
+function annotationText(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function annotationTime(value) {
+  const time = typeof value === 'string' ? new Date(value).getTime() : NaN;
+  return Number.isNaN(time) ? -Infinity : time;
+}
+
+export function changeKindLabel(kind) {
+  const text = annotationText(kind);
+  if (!text) return null;
+  const words = text.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function mapAnnotationLineage(lineage) {
+  const after = lineage && typeof lineage === 'object' ? lineage.after : null;
+  if (!after || typeof after !== 'object') return null;
+  const parentRevision = annotationText(after.parent_revision);
+  const changeKind = annotationText(after.change_kind);
+  if (!parentRevision && !changeKind) return null;
+  return { parentRevision, changeKind, changeKindLabel: changeKindLabel(changeKind) };
+}
+
+export function mapAnnotations(raw) {
+  if (!Array.isArray(raw)) return [];
+  const entries = [];
+  raw.forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object') return;
+    const fields = entry.fields && typeof entry.fields === 'object' ? entry.fields : {};
+    const mapped = {
+      at: typeof entry.at === 'string' ? entry.at : null,
+      actor: annotationText(entry.actor),
+      jobId: annotationText(entry.job_id),
+      note: annotationText(fields.note),
+      source: annotationText(fields.source),
+      creator: annotationText(fields.creator),
+      lineage: mapAnnotationLineage(entry.lineage),
+      filled: (Array.isArray(entry.filled) ? entry.filled : []).filter((key) => Object.hasOwn(ANNOTATION_FIELD_LABELS, key)),
+      order: index
+    };
+    if (mapped.note || mapped.source || mapped.creator || mapped.lineage) entries.push(mapped);
+  });
+  return entries.sort((a, b) => (annotationTime(b.at) - annotationTime(a.at)) || (b.order - a.order));
+}
+
 function revisionDates(revision) {
   return {
     createdAt: revision?.created_at ?? null,
@@ -423,6 +476,7 @@ export function mapRevision(revision, asset = null) {
     state: revision?.canonical_state ?? null,
     isCanonical,
     lifecycle,
+    annotations: mapAnnotations(revision?.annotations),
     // The pipeline never archives a canonical; if a manifest says otherwise, the canonical still stays visible.
     archived: lifecycle?.status === 'archived' && !isCanonical,
     animation: mapAnimation(revision?.animation),

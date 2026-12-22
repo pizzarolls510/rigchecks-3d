@@ -11,6 +11,8 @@ import {
   formatBytes,
   formatDate,
   groupManifest,
+  changeKindLabel,
+  mapAnnotations,
   mapAsset,
   mapRevision,
   shortNote
@@ -348,4 +350,66 @@ test('a manifest without lifecycle records looks exactly as before', () => {
   assert.equal(grouped.archivedRevisionCount, 0);
   assert.deepEqual(grouped.hiddenAssetIds, []);
   assert.deepEqual(groupManifest(fixtureManifest, { showArchived: true }).revisionCount, grouped.revisionCount);
+});
+
+// Annotations, synthetic only: entries are shaped like tools/asset_pipeline/lifecycle.py annotate output.
+function annotation(overrides = {}) {
+  return { at: '2000-01-03T00:00:00Z', actor: 'human:tester', job_id: null, fields: { note: 'Sign-off note' }, filled: [], ...overrides };
+}
+
+test('mapRevision exposes annotations newest first without touching the recorded note', () => {
+  const raw = revision({
+    note: 'Original note',
+    annotations: [
+      annotation({ at: '2000-01-02T00:00:00Z', fields: { note: 'First note' } }),
+      annotation({ at: '2000-01-04T00:00:00Z', fields: { note: 'Warning accepted for testing' } }),
+      annotation({ at: '2000-01-03T00:00:00Z', fields: { note: 'Second note' }, job_id: 'job_test' })
+    ]
+  });
+  const before = structuredClone(raw);
+  const mapped = mapRevision(raw);
+  assert.equal(mapped.note, 'Original note');
+  assert.deepEqual(mapped.annotations.map((a) => a.note), ['Warning accepted for testing', 'Second note', 'First note']);
+  assert.equal(mapped.annotations[1].jobId, 'job_test');
+  assert.equal(mapped.annotations[0].actor, 'human:tester');
+  assert.deepEqual(raw, before);
+});
+
+test('mapAnnotations keeps source, creator, filled fields and confirmed lineage', () => {
+  const [entry] = mapAnnotations([annotation({
+    fields: { source: '  Test source  ', creator: 'Test creator' },
+    filled: ['source', 'creator', 'unknown_key'],
+    lineage: { before: null, after: { parent_revision: 'rev_parent', change_kind: 'model_fix', status: 'confirmed' } }
+  })]);
+  assert.equal(entry.note, null);
+  assert.equal(entry.source, 'Test source');
+  assert.equal(entry.creator, 'Test creator');
+  assert.deepEqual(entry.filled, ['source', 'creator']);
+  assert.deepEqual(entry.lineage, { parentRevision: 'rev_parent', changeKind: 'model_fix', changeKindLabel: 'Model fix' });
+  assert.equal(changeKindLabel('animation_revision'), 'Animation revision');
+  assert.equal(changeKindLabel(''), null);
+});
+
+test('mapAnnotations skips malformed or empty entries and orders same-time and undated entries safely', () => {
+  const mapped = mapAnnotations([
+    null,
+    'not an entry',
+    annotation({ fields: {} }),
+    annotation({ fields: { note: '   ' } }),
+    annotation({ at: 'not a date', fields: { note: 'Undated' } }),
+    annotation({ at: '2000-01-05T00:00:00Z', fields: { note: 'Earlier append' } }),
+    annotation({ at: '2000-01-05T00:00:00Z', fields: { note: 'Later append' } }),
+    annotation({ at: undefined, fields: { note: 'No date' }, actor: 42 })
+  ]);
+  assert.deepEqual(mapped.map((a) => a.note), ['Later append', 'Earlier append', 'No date', 'Undated']);
+  assert.equal(mapped.find((a) => a.note === 'No date').actor, null);
+  assert.deepEqual(mapAnnotations(undefined), []);
+  assert.deepEqual(mapAnnotations({ note: 'not a list' }), []);
+});
+
+test('a manifest without annotations maps every revision to an empty list', () => {
+  const grouped = groupManifest(fixtureManifest);
+  const revisions = grouped.categories.flatMap((category) => category.assets).flatMap((asset) => asset.revisions);
+  assert.ok(revisions.length > 0);
+  assert.ok(revisions.every((r) => Array.isArray(r.annotations) && r.annotations.length === 0));
 });

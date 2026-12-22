@@ -467,6 +467,49 @@ function initAssetLibrary() {
     return block;
   }
 
+  // Annotations sit directly under the badges so sign-offs and later notes read next to the state they explain.
+  // Newest first; past the first three, older ones fold away but stay one click from view.
+  function annotationItem(entry) {
+    const filledNames = entry.filled.length > 1
+      ? `${entry.filled.slice(0, -1).join(', ')} and ${entry.filled.at(-1)}`
+      : entry.filled[0];
+    const filled = entry.filled.length
+      ? `Also saved as this revision's ${filledNames}, which ${entry.filled.length === 1 ? 'was' : 'were'} empty.`
+      : null;
+    const lineage = entry.lineage
+      ? [entry.lineage.parentRevision ? `parent ${entry.lineage.parentRevision}` : null, entry.lineage.changeKindLabel].filter(Boolean).join(' · ')
+      : null;
+    const extras = [
+      entry.source ? ['Source', entry.source, { wide: true, prose: true }] : null,
+      entry.creator ? ['Creator', entry.creator] : null,
+      lineage ? ['Lineage confirmed', lineage, { wide: true }] : null
+    ].filter(Boolean);
+    return el('li', { className: 'revision-annotation' }, [
+      el('p', { className: 'annotation-meta' }, [
+        el('span', { text: formatDate(entry.at) }),
+        entry.actor ? el('span', { className: 'code', text: entry.actor }) : null,
+        entry.jobId ? el('span', { className: 'code', text: `job ${entry.jobId}` }) : null
+      ]),
+      entry.note ? el('p', { className: 'annotation-note', text: entry.note }) : null,
+      extras.length ? fieldList(extras, 'asset-fields annotation-fields') : null,
+      filled ? el('p', { className: 'annotation-filled', text: filled }) : null
+    ]);
+  }
+
+  function annotationsBlock(revision) {
+    const notes = revision.annotations ?? [];
+    if (!notes.length) return null;
+    const recent = notes.slice(0, 3);
+    const older = notes.slice(3);
+    return el('section', { className: 'revision-annotations', attrs: { 'aria-label': 'Notes on this revision' } }, [
+      el('p', { className: 'annotation-heading', text: `Notes (${notes.length})` }),
+      el('ol', { className: 'annotation-list' }, recent.map(annotationItem)),
+      older.length
+        ? detailsBlock(`${older.length} older note${older.length === 1 ? '' : 's'}`, el('ol', { className: 'annotation-list' }, older.map(annotationItem)))
+        : null
+    ]);
+  }
+
   function revisionCard(asset, revision) {
     const stateText = revision.isCanonical ? 'CURRENT / CANONICAL' : displayValue(revision.state).toUpperCase();
     const card = el('article', { className: `revision-card state-${revision.state ?? 'unknown'}${revision.isCanonical ? ' is-canonical' : ''}${revision.archived ? ' is-archived' : ''}` });
@@ -583,6 +626,7 @@ function initAssetLibrary() {
         review.required ? el('span', { className: 'badge review', text: 'Manual review' }) : null,
         productionBadge(revision)
       ]),
+      annotationsBlock(revision),
       actions,
       promotePanel,
       preview,

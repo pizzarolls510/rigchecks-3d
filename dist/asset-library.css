@@ -425,6 +425,70 @@ body.asset-library-open {
   font-weight: 650;
 }
 
+.revision-annotations {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid rgba(121, 206, 255, 0.28);
+  border-left: 3px solid var(--blue-bright);
+  border-radius: 9px;
+  background: rgba(121, 206, 255, 0.05);
+}
+
+.annotation-heading {
+  margin: 0;
+  color: var(--blue-bright);
+  font: 650 0.62rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.annotation-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.revision-annotation + .revision-annotation {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.annotation-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 0 3px;
+  color: var(--dim);
+  font-size: 0.72rem;
+}
+
+.annotation-note {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.annotation-fields {
+  margin-top: 6px;
+}
+
+.annotation-filled {
+  margin: 4px 0 0;
+  color: var(--dim);
+  font-size: 0.72rem;
+  font-style: italic;
+}
+
+.revision-annotations .revision-details {
+  border-top-color: rgba(121, 206, 255, 0.2);
+}
+
 .revision-actions {
   display: flex;
   flex-wrap: wrap;

@@ -158,6 +158,12 @@ Revisions the asset pipeline has archived (`revision.lifecycle.status` `archived
 the date and reason. An asset page also says how many of its revisions are hidden and can show them. Hiding is
 display-only: nothing is deleted, the manifest is unchanged, and a canonical revision is never hidden.
 
+Annotations the asset pipeline appends to a revision (`revision.annotations`, for example a sign-off on a warning)
+appear under **Notes** directly below that revision's badges, newest first, with the date and who added them. Source,
+creator and confirmed lineage show when an entry records them. The three newest are always visible and older ones fold
+away. Notes are read-only here; they are added only through the asset pipeline and never replace the revision's own
+note.
+
 Writers can also change the manifest, but only through INVASION's own asset pipeline, run as an
 **Asset Library job** (the `asset-library-job.yml` workflow on `invasion-godot` `main`):
 
