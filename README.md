@@ -153,6 +153,11 @@ GitHub. It calls the `assetLibraryApi` Cloud Function (`functions/`), which:
   Git LFS bytes into the private, content-addressed `asset-library-cache/` in Storage, and
   returns a 10-minute signed download URL. Bytes never pass through the Function's response.
 
+Revisions the asset pipeline has archived (`revision.lifecycle.status` `archived`) are hidden by default.
+**Show archived** (next to **Needs review**, with the archived count) shows them again, marked **ARCHIVED** with
+the date and reason. An asset page also says how many of its revisions are hidden and can show them. Hiding is
+display-only: nothing is deleted, the manifest is unchanged, and a canonical revision is never hidden.
+
 Writers can also change the manifest, but only through INVASION's own asset pipeline, run as an
 **Asset Library job** (the `asset-library-job.yml` workflow on `invasion-godot` `main`):
 

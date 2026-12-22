@@ -242,6 +242,25 @@ export function deriveManualReview(revision, asset = null) {
   return { required: reasons.length > 0, reasons };
 }
 
+// Pipeline lifecycle (tools/asset_pipeline/lifecycle.py): a revision.lifecycle record marks it archived or rejected
+// beside its unchanged canonical_state; absent means active. Archiving is manifest-only and reversible, so the viewer
+// only hides archived revisions by default and can always show them again. An unrecognized status reads as active.
+const LIFECYCLE_LABELS = {
+  archived: 'Archived',
+  rejected: 'Rejected'
+};
+
+export function mapLifecycle(raw) {
+  if (!raw || typeof raw !== 'object' || !Object.hasOwn(LIFECYCLE_LABELS, raw.status)) return null;
+  return {
+    status: raw.status,
+    label: LIFECYCLE_LABELS[raw.status],
+    reason: typeof raw.reason === 'string' ? raw.reason : null,
+    at: raw.at ?? null,
+    actor: raw.actor ?? null
+  };
+}
+
 function revisionDates(revision) {
   return {
     createdAt: revision?.created_at ?? null,
@@ -395,12 +414,17 @@ export function mapRevision(revision, asset = null) {
   const preview = model ? null : previewImageFile(files, revision);
   const component = componentOf(revision);
   const canonicalId = component === 'model' ? asset?.canonical_revision : asset?.component_canonicals?.[component];
+  const isCanonical = !isMissing(canonicalId) && canonicalId === revision?.revision_id;
+  const lifecycle = mapLifecycle(revision?.lifecycle);
   return {
     revisionId: revision?.revision_id ?? null,
     component,
     componentLabel: componentLabel(component),
     state: revision?.canonical_state ?? null,
-    isCanonical: !isMissing(canonicalId) && canonicalId === revision?.revision_id,
+    isCanonical,
+    lifecycle,
+    // The pipeline never archives a canonical; if a manifest says otherwise, the canonical still stays visible.
+    archived: lifecycle?.status === 'archived' && !isCanonical,
     animation: mapAnimation(revision?.animation),
     pipelineStatus: revision?.pipeline_status ?? null,
     ...dates,
@@ -446,8 +470,12 @@ export function shortNote(note, maxLength = 160) {
   return sentence.length <= maxLength ? sentence : `${sentence.slice(0, maxLength - 1).trimEnd()}…`;
 }
 
-export function mapAsset(asset) {
-  const revisions = (asset?.revisions ?? []).map((revision) => mapRevision(revision, asset));
+// showArchived: false (the default) leaves archived revisions out of every view and count below; they are still
+// reported in archivedCount so the viewer can say how many are hidden. Nothing in the manifest is changed.
+export function mapAsset(asset, { showArchived = false } = {}) {
+  const allRevisions = (asset?.revisions ?? []).map((revision) => mapRevision(revision, asset));
+  const archivedCount = allRevisions.filter((revision) => revision.archived).length;
+  const revisions = showArchived ? allRevisions : allRevisions.filter((revision) => !revision.archived);
   const groups = { canonical: [], candidate: [], superseded: [], other: [] };
   for (const revision of revisions) {
     (STATE_ORDER.includes(revision.state) ? groups[revision.state] : groups.other).push(revision);
@@ -499,6 +527,10 @@ export function mapAsset(asset) {
     canonical,
     canonicalIssues,
     revisionCount: revisions.length,
+    totalRevisionCount: allRevisions.length,
+    archivedCount,
+    archivedHidden: showArchived ? 0 : archivedCount,
+    fullyArchived: allRevisions.length > 0 && archivedCount === allRevisions.length,
     stateCounts: Object.fromEntries(Object.entries(groups).map(([state, list]) => [state, list.length])),
     groups,
     modelGroups,
@@ -518,12 +550,16 @@ function compareAssetsForDisplay(a, b) {
     || String(a.assetId).localeCompare(String(b.assetId));
 }
 
-export function groupManifest(manifest) {
+// An asset whose every revision is archived is left out unless showArchived; it is listed in hiddenAssetIds.
+export function groupManifest(manifest, { showArchived = false } = {}) {
   if (!manifest || !Array.isArray(manifest.assets)) {
     throw new TypeError('Asset manifest must be an object with an "assets" array.');
   }
   const byCategory = new Map();
-  for (const asset of manifest.assets.map(mapAsset)) {
+  const mapped = manifest.assets.map((asset) => mapAsset(asset, { showArchived }));
+  const hiddenAssetIds = showArchived ? [] : mapped.filter((asset) => asset.fullyArchived).map((asset) => asset.assetId);
+  for (const asset of mapped) {
+    if (!showArchived && asset.fullyArchived) continue;
     const key = isMissing(asset.category) ? 'other' : asset.category;
     if (!byCategory.has(key)) byCategory.set(key, []);
     byCategory.get(key).push(asset);
@@ -544,6 +580,9 @@ export function groupManifest(manifest) {
     schemaSupported: manifest.schema_version === 1,
     assetCount: assets.length,
     revisionCount: assets.reduce((total, asset) => total + asset.revisionCount, 0),
+    showArchived,
+    archivedRevisionCount: mapped.reduce((total, asset) => total + asset.archivedCount, 0),
+    hiddenAssetIds,
     manualReviewAssetIds: assets.filter((asset) => asset.needsManualReview).map((asset) => asset.assetId),
     categories
   };

@@ -260,3 +260,92 @@ test('unrecognized categories are kept after the known ones', () => {
   });
   assert.deepEqual(grouped.categories.map((c) => c.category), ['operators', 'vehicles']);
 });
+
+// Archived revisions (pipeline revision.lifecycle) are hidden by default and shown on request. Synthetic data only.
+const archivedLifecycle = { status: 'archived', reason: 'Earlier iteration', at: '2000-01-02T03:04:05Z', actor: 'agent:test' };
+
+function archivableAsset(overrides = {}) {
+  return asset({
+    canonical_revision: 'rev_canon',
+    revisions: [
+      revision({ revision_id: 'rev_canon', canonical_state: 'canonical', recorded_at: '2000-01-03T00:00:00Z' }),
+      revision({ revision_id: 'rev_old', recorded_at: '2000-01-01T00:00:00Z', lifecycle: archivedLifecycle }),
+      revision({ revision_id: 'rev_open', recorded_at: '2000-01-02T00:00:00Z' })
+    ],
+    ...overrides
+  });
+}
+
+test('archived revisions are hidden from every view and count by default, and reported as hidden', () => {
+  const mapped = mapAsset(archivableAsset());
+  assert.deepEqual(mapped.revisions.map((r) => r.revisionId), ['rev_canon', 'rev_open']);
+  assert.deepEqual(mapped.groups.candidate.map((r) => r.revisionId), ['rev_open']);
+  assert.deepEqual(mapped.modelGroups.candidate.map((r) => r.revisionId), ['rev_open']);
+  assert.deepEqual(mapped.components.model.map((r) => r.revisionId), ['rev_canon', 'rev_open']);
+  assert.equal(mapped.revisionCount, 2);
+  assert.equal(mapped.totalRevisionCount, 3);
+  assert.equal(mapped.stateCounts.candidate, 1);
+  assert.equal(mapped.archivedCount, 1);
+  assert.equal(mapped.archivedHidden, 1);
+  assert.equal(mapped.fullyArchived, false);
+  assert.equal(mapped.canonical.revisionId, 'rev_canon');
+});
+
+test('Show archived brings archived revisions back, labelled with date and reason', () => {
+  const mapped = mapAsset(archivableAsset(), { showArchived: true });
+  assert.equal(mapped.revisionCount, 3);
+  assert.equal(mapped.archivedHidden, 0);
+  assert.equal(mapped.archivedCount, 1);
+  const old = mapped.revisions.find((r) => r.revisionId === 'rev_old');
+  assert.equal(old.archived, true);
+  assert.deepEqual(old.lifecycle, { status: 'archived', label: 'Archived', reason: 'Earlier iteration', at: '2000-01-02T03:04:05Z', actor: 'agent:test' });
+  assert.deepEqual(mapped.groups.candidate.map((r) => r.revisionId), ['rev_open', 'rev_old']);
+});
+
+test('a canonical is never hidden, rejected and unknown lifecycle states stay visible', () => {
+  const mapped = mapAsset(asset({
+    canonical_revision: 'rev_canon',
+    revisions: [
+      revision({ revision_id: 'rev_canon', canonical_state: 'canonical', lifecycle: archivedLifecycle }),
+      revision({ revision_id: 'rev_rejected', lifecycle: { status: 'rejected', reason: 'Not used' } }),
+      revision({ revision_id: 'rev_odd', lifecycle: { status: 'mystery' } })
+    ]
+  }));
+  assert.deepEqual(mapped.revisions.map((r) => r.revisionId).sort(), ['rev_canon', 'rev_odd', 'rev_rejected']);
+  assert.equal(mapped.archivedCount, 0);
+  assert.equal(mapped.canonical.archived, false);
+  assert.equal(mapped.revisions.find((r) => r.revisionId === 'rev_rejected').lifecycle.label, 'Rejected');
+  assert.equal(mapped.revisions.find((r) => r.revisionId === 'rev_odd').lifecycle, null);
+});
+
+test('groupManifest hides archived revisions and fully archived assets unless showArchived', () => {
+  const manifest = {
+    schema_version: 1,
+    assets: [
+      archivableAsset({ asset_id: 'kept' }),
+      asset({ asset_id: 'retired', canonical_revision: null, revisions: [revision({ revision_id: 'rev_x', lifecycle: archivedLifecycle })] })
+    ]
+  };
+  const before = structuredClone(manifest);
+  const hidden = groupManifest(manifest);
+  assert.equal(hidden.showArchived, false);
+  assert.equal(hidden.assetCount, 1);
+  assert.equal(hidden.revisionCount, 2);
+  assert.equal(hidden.archivedRevisionCount, 2);
+  assert.deepEqual(hidden.hiddenAssetIds, ['retired']);
+  const shown = groupManifest(manifest, { showArchived: true });
+  assert.equal(shown.showArchived, true);
+  assert.equal(shown.assetCount, 2);
+  assert.equal(shown.revisionCount, 4);
+  assert.equal(shown.archivedRevisionCount, 2);
+  assert.deepEqual(shown.hiddenAssetIds, []);
+  assert.equal(findAsset(shown, 'retired').fullyArchived, true);
+  assert.deepEqual(manifest, before);
+});
+
+test('a manifest without lifecycle records looks exactly as before', () => {
+  const grouped = groupManifest(fixtureManifest);
+  assert.equal(grouped.archivedRevisionCount, 0);
+  assert.deepEqual(grouped.hiddenAssetIds, []);
+  assert.deepEqual(groupManifest(fixtureManifest, { showArchived: true }).revisionCount, grouped.revisionCount);
+});

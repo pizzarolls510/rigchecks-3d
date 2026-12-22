@@ -159,6 +159,7 @@ function initAssetLibrary() {
       <div class="asset-library-tools">
         <input class="asset-search" id="assetLibrarySearch" type="search" placeholder="Search assets or IDs" autocomplete="off" />
         <label class="asset-review-filter"><input id="assetLibraryReviewOnly" type="checkbox" /> Needs review</label>
+        <label class="asset-review-filter asset-archived-filter" title="Archived revisions are hidden by default. They are never deleted; tick to show them."><input id="assetLibraryShowArchived" type="checkbox" /> <span id="assetLibraryShowArchivedLabel">Show archived</span></label>
       </div>
       <p class="asset-library-status" id="assetLibraryStatus" role="status" aria-live="polite"></p>
       <section class="asset-job-tray" id="assetLibraryJobTray" aria-live="polite" hidden></section>
@@ -176,6 +177,8 @@ function initAssetLibrary() {
   const closeButton = overlay.querySelector('#assetLibraryClose');
   const searchInput = overlay.querySelector('#assetLibrarySearch');
   const reviewOnly = overlay.querySelector('#assetLibraryReviewOnly');
+  const showArchived = overlay.querySelector('#assetLibraryShowArchived');
+  const showArchivedLabel = overlay.querySelector('#assetLibraryShowArchivedLabel');
   const status = overlay.querySelector('#assetLibraryStatus');
   const body = overlay.querySelector('#assetLibraryBody');
   const list = overlay.querySelector('#assetLibraryList');
@@ -220,7 +223,7 @@ function initAssetLibrary() {
     try {
       if (forceTokenRefresh) await currentUser.getIdToken(true);
       const response = await apiGet({ base: API_BASE, path: '/api/manifest', getIdToken });
-      grouped = groupManifest(response.manifest);
+      grouped = groupManifest(response.manifest, { showArchived: showArchived.checked });
       rawManifest = response.manifest;
       rigProfiles = response.rigProfiles ?? null;
       commitSha = response.commitSha;
@@ -229,8 +232,7 @@ function initAssetLibrary() {
       accessState = 'ok';
       sourceLine.textContent = `Manifest as of ${shortSha(commitSha) ?? UNKNOWN} on ${response.branch}`;
       sourceLine.title = commitSha ?? '';
-      const reviewCount = grouped.manualReviewAssetIds.length;
-      setStatus(`${grouped.assetCount} assets · ${grouped.revisionCount} revisions · ${reviewCount} need manual review.`);
+      showLibraryStatus();
       if (!grouped.schemaSupported) setStatus(`Manifest schema ${displayValue(grouped.schemaVersion)} is newer than this viewer expects; showing what it can read.`, true);
       if (selectedAssetId && !findAsset(selectedAssetId)) selectedAssetId = null;
       render();
@@ -247,6 +249,37 @@ function initAssetLibrary() {
       refreshButton.disabled = jobBusy;
       refreshButton.classList.remove('spinning');
     }
+  }
+
+  function showLibraryStatus() {
+    const reviewCount = grouped.manualReviewAssetIds.length;
+    const archived = grouped.archivedRevisionCount;
+    showArchivedLabel.textContent = archived ? `Show archived (${archived})` : 'Show archived';
+    const archivedText = !archived ? '' : grouped.showArchived ? ` · ${archived} archived shown` : ` · ${archived} archived hidden`;
+    setStatus(`${grouped.assetCount} assets · ${grouped.revisionCount} revisions · ${reviewCount} need manual review${archivedText}.`);
+  }
+
+  // Display only: the manifest is regrouped with or without archived revisions; nothing is changed or deleted.
+  function setShowArchived(show) {
+    showArchived.checked = Boolean(show);
+    if (!rawManifest) return;
+    grouped = groupManifest(rawManifest, { showArchived: showArchived.checked });
+    if (selectedAssetId && !findAsset(selectedAssetId)) selectedAssetId = null;
+    showLibraryStatus();
+    if (!grouped.schemaSupported) setStatus(`Manifest schema ${displayValue(grouped.schemaVersion)} is newer than this viewer expects; showing what it can read.`, true);
+    render();
+  }
+
+  function archivedNotice(asset) {
+    if (!asset.archivedCount) return null;
+    const hidden = asset.archivedHidden > 0;
+    const count = `${asset.archivedCount} archived revision${asset.archivedCount === 1 ? '' : 's'}`;
+    const toggle = el('button', { className: 'text-button', text: hidden ? 'Show archived' : 'Hide archived', attrs: { type: 'button' } });
+    toggle.addEventListener('click', () => setShowArchived(hidden));
+    return el('p', { className: 'asset-archived-notice' }, [
+      el('span', { text: hidden ? `${count} hidden. They are kept and can be shown at any time. ` : `Showing ${count}. ` }),
+      toggle
+    ]);
   }
 
   async function readRole() {
@@ -318,6 +351,8 @@ function initAssetLibrary() {
           el('span', { className: 'asset-row-meta' }, [
             el('span', { className: 'chip', text: `${asset.revisionCount} rev` }),
             asset.stateCounts.candidate ? el('span', { className: 'chip candidate', text: `${asset.stateCounts.candidate} candidate` }) : null,
+            asset.archivedCount && !asset.archivedHidden
+              ? el('span', { className: 'chip archived', text: asset.fullyArchived ? 'Archived' : `${asset.archivedCount} archived` }) : null,
             asset.canonical ? null : el('span', { className: 'chip warn', text: 'No canonical' }),
             asset.needsManualReview ? el('span', { className: 'chip review', text: 'Review' }) : null
           ])
@@ -382,7 +417,7 @@ function initAssetLibrary() {
       ['Asset ID', asset.assetId, { code: true }],
       ['Category', asset.categoryLabel],
       ['Canonical revision', asset.canonicalRevisionId, { code: true, fallback: NOT_AVAILABLE }],
-      ['Revisions', `${asset.revisionCount} · ${counts.canonical} canonical · ${counts.candidate} candidate · ${counts.superseded} superseded${counts.other ? ` · ${counts.other} other` : ''}`],
+      ['Revisions', `${asset.revisionCount} · ${counts.canonical} canonical · ${counts.candidate} candidate · ${counts.superseded} superseded${counts.other ? ` · ${counts.other} other` : ''}${asset.archivedHidden ? ` · ${asset.archivedHidden} archived (hidden)` : ''}`],
       ['Updated / imported', formatDate(asset.latestDate)],
       ['Note', asset.noteSummary, { wide: true, prose: true, fallback: NOT_AVAILABLE }],
       ['Runtime path', canonical?.runtimePath, { wide: true, code: true, fallback: NOT_AVAILABLE }],
@@ -413,7 +448,7 @@ function initAssetLibrary() {
     else if (tab === 'validation') content = validationTab(asset);
     else content = [issues, summarySection, componentsOverview(asset), canonical ? el('section', { className: 'revision-group state-canonical' }, [
       el('h4', { text: 'Current model (canonical)' }), revisionCard(asset, canonical)]) : null, bindingsSummary(asset)];
-    detail.replaceChildren(...[header, tabBar(asset, tabs, tab), ...content].filter(Boolean));
+    detail.replaceChildren(...[header, archivedNotice(asset), tabBar(asset, tabs, tab), ...content].filter(Boolean));
   }
 
   function stateGroups(asset, groupsByState) {
@@ -434,7 +469,7 @@ function initAssetLibrary() {
 
   function revisionCard(asset, revision) {
     const stateText = revision.isCanonical ? 'CURRENT / CANONICAL' : displayValue(revision.state).toUpperCase();
-    const card = el('article', { className: `revision-card state-${revision.state ?? 'unknown'}${revision.isCanonical ? ' is-canonical' : ''}` });
+    const card = el('article', { className: `revision-card state-${revision.state ?? 'unknown'}${revision.isCanonical ? ' is-canonical' : ''}${revision.archived ? ' is-archived' : ''}` });
     const actions = el('div', { className: 'revision-actions' });
     const preview = el('div', { className: 'revision-preview' });
 
@@ -473,7 +508,8 @@ function initAssetLibrary() {
       actions.append(el('span', { className: 'revision-no-preview', text: 'No viewable model or image in this revision' }));
     }
     const promotePanel = el('div', { className: 'revision-promote' });
-    if (canWrite() && revision.state === 'candidate') {
+    // The pipeline refuses to promote an archived or rejected revision until it is unarchived.
+    if (canWrite() && revision.state === 'candidate' && !revision.lifecycle) {
       const promote = el('button', { className: 'button secondary asset-write-action', text: 'Promote…', attrs: { type: 'button' } });
       promote.disabled = jobBusy;
       promote.addEventListener('click', () => startPromotion(asset, revision, promotePanel));
@@ -538,11 +574,12 @@ function initAssetLibrary() {
       ])))
       : el('p', { className: 'dim', text: 'No manual review required by recorded data.' });
 
-    card.append(
+    card.append(...[
       el('header', { className: 'revision-head' }, [
         el('span', { className: 'revision-id code', text: displayValue(revision.revisionId) }),
         el('span', { className: `badge component component-${revision.component}`, text: revision.componentLabel }),
         el('span', { className: `badge state ${revision.isCanonical ? 'canonical' : revision.state ?? ''}`, text: stateText }),
+        revision.lifecycle ? el('span', { className: `badge lifecycle lifecycle-${revision.lifecycle.status}`, text: revision.lifecycle.label.toUpperCase() }) : null,
         review.required ? el('span', { className: 'badge review', text: 'Manual review' }) : null,
         productionBadge(revision)
       ]),
@@ -559,6 +596,10 @@ function initAssetLibrary() {
         ['Source path', revision.sourcePath, { wide: true, code: true, fallback: NOT_AVAILABLE }],
         ['Supersedes', revision.supersedes, { code: true, fallback: NOT_AVAILABLE }],
         ['Superseded by', revision.supersededBy, { code: true, fallback: NOT_AVAILABLE }],
+        ...(revision.lifecycle ? [
+          [revision.lifecycle.label, formatDate(revision.lifecycle.at)],
+          [`${revision.lifecycle.label} because`, revision.lifecycle.reason, { wide: true, prose: true, fallback: NOT_AVAILABLE }]
+        ] : []),
         ['Notes', revision.note, { wide: true, prose: true, fallback: NOT_AVAILABLE }]
       ]),
       animationBlock(asset, revision),
@@ -569,7 +610,7 @@ function initAssetLibrary() {
       detailsBlock('Model metadata', modelFields),
       detailsBlock('Provenance', provenanceFields),
       detailsBlock(`Files (${revision.files.length})`, files)
-    );
+    ].filter(Boolean));
     return card;
   }
 
@@ -1665,7 +1706,7 @@ function initAssetLibrary() {
     return [el('section', { className: 'revision-group' }, [
       el('h4', { text: 'History (newest first)' }),
       fileChangeTable(['Revision', 'Component', 'State', 'Recorded', 'Promoted', 'Links', 'Note'], revisions.map((revision) => [
-        revision.revisionId, revision.componentLabel, revision.isCanonical ? 'canonical (current)' : revision.state, formatDate(revision.ingestedAt ?? revision.recordedAt), formatDate(revision.promotedAt, '—'),
+        revision.revisionId, revision.componentLabel, `${revision.isCanonical ? 'canonical (current)' : revision.state}${revision.lifecycle ? ` · ${revision.lifecycle.label.toLowerCase()}` : ''}`, formatDate(revision.ingestedAt ?? revision.recordedAt), formatDate(revision.promotedAt, '—'),
         [revision.supersedes && `supersedes ${revision.supersedes}`, revision.supersededBy && `superseded by ${revision.supersededBy}`].filter(Boolean).join('; ') || '—',
         shortNote(revision.note, 90) ?? '—'
       ]))
@@ -2004,6 +2045,7 @@ function initAssetLibrary() {
   refreshButton.addEventListener('click', () => loadManifest());
   searchInput.addEventListener('input', renderList);
   reviewOnly.addEventListener('change', renderList);
+  showArchived.addEventListener('change', () => setShowArchived(showArchived.checked));
   overlay.addEventListener('click', (event) => { if (event.target === overlay) closeLibrary(); });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !overlay.hidden) closeLibrary();

@@ -246,6 +246,44 @@ body.asset-library-open {
   color: var(--dim);
 }
 
+/* Archived revisions are hidden by default and shown only with "Show archived"; they are never deleted. */
+.chip.archived,
+.badge.lifecycle {
+  color: var(--dim);
+  border-style: dashed;
+}
+
+.badge.lifecycle-rejected {
+  color: #ff9f9f;
+  border-color: rgba(255, 143, 143, 0.4);
+}
+
+.revision-card.is-archived {
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.asset-archived-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.asset-archived-notice .text-button {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  color: var(--blue-bright);
+}
+
 .asset-list-empty,
 .dim {
   color: var(--dim);
