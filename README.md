@@ -15,7 +15,7 @@ Models can be opened two ways:
 
 Open a local or library model. **Turret pose** appears above Motion / Pose when the model has a YawPivot with a nested PitchPivot and a supported barrel or head. Static versions work too. The base stays fixed.
 
-- **Head turn** swivels the housing and barrel together through ±180°. **Barrel tilt** moves the barrel through ±45°. Positive tilt raises the muzzle on all four rigs.
+- **Head turn** swivels the housing and barrel from Left (−180°) to Right (+180°). **Barrel tilt** moves the barrel from Down (−45°) to Up (+45°). Positive tilt raises the muzzle on all four rigs.
 - During a clip, both sliders follow the animation. Drag either one to pause and pose the turret by hand. **Reset** restores the imported pose, including any barrel recoil, and stays in manual mode.
 - Use **Play** to resume at the saved time. Stepping, scrubbing and selecting another clip also return control to the animation. A new model starts with its own pose.
 
@@ -122,7 +122,7 @@ match /users/{uid}/{allPaths=**} {
 ## Service worker — read before deploying
 
 `sw.js` precaches an explicit `APP_SHELL` list under a versioned cache key
-(currently `rigcheck-v0.5.4`). Two rules follow from that:
+(currently `rigcheck-v0.5.5`). Two rules follow from that:
 
 1. **Adding a file to `dist/` is not enough.** If it is part of the shell it must
    be added to `APP_SHELL`, or installed clients never fetch it.

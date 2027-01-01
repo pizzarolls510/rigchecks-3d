@@ -1,4 +1,4 @@
-const CACHE = "rigcheck-v0.5.4";
+const CACHE = "rigcheck-v0.5.5";
 const APP_SHELL = [
   "./",
   "./index.html",

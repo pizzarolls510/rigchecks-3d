@@ -32,7 +32,7 @@
         <div class="brand" aria-label="RigCheck 3D">
           <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
           <span>RigCheck <b>3D</b></span>
-          <span class="version">PREVIEW 0.5.4</span>
+          <span class="version">PREVIEW 0.5.5</span>
         </div>
         <div class="top-actions">
           <button class="button ghost" id="installButton" type="button" hidden>Install</button>
@@ -83,13 +83,15 @@
             </div>
             <div class="turret-axis">
               <label for="turretYaw">Head turn</label>
-              <input id="turretYaw" type="range" min="-180" max="180" step="1" value="0" />
+              <input id="turretYaw" type="range" aria-describedby="turretYawEnds" min="-180" max="180" step="1" value="0" />
               <output id="turretYawValue" for="turretYaw" aria-live="off">0°</output>
+              <div class="turret-ends" id="turretYawEnds"><span>Left</span> <span>Right</span></div>
             </div>
             <div class="turret-axis">
               <label for="turretPitch">Barrel tilt</label>
-              <input id="turretPitch" type="range" min="-45" max="45" step="1" value="0" />
+              <input id="turretPitch" type="range" aria-describedby="turretPitchEnds" min="-45" max="45" step="1" value="0" />
               <output id="turretPitchValue" for="turretPitch" aria-live="off">0°</output>
+              <div class="turret-ends" id="turretPitchEnds"><span>Down</span> <span>Up</span></div>
             </div>
           </section>
 
