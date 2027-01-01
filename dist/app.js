@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { bindTurret } from "./lib/turret-pose.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
@@ -17,6 +18,13 @@ const elements = {
   directionButton: document.querySelector("#directionButton"),
   timeline: document.querySelector("#timeline"),
   timecode: document.querySelector("#timecode"),
+  turretPanel: document.querySelector("#turretPanel"),
+  turretMode: document.querySelector("#turretMode"),
+  turretYaw: document.querySelector("#turretYaw"),
+  turretPitch: document.querySelector("#turretPitch"),
+  turretYawValue: document.querySelector("#turretYawValue"),
+  turretPitchValue: document.querySelector("#turretPitchValue"),
+  turretReset: document.querySelector("#turretReset"),
   speedRange: document.querySelector("#speedRange"),
   speedValue: document.querySelector("#speedValue"),
   loopToggle: document.querySelector("#loopToggle"),
@@ -82,6 +90,8 @@ scene.add(floorGlow);
 
 const state = {
   root: null,
+  turret: null,
+  manualPose: null,
   mixer: null,
   clips: [],
   action: null,
@@ -172,6 +182,8 @@ function limb(name, position, material, length, width) {
 function setAsset(root, clips, metadata) {
   disposeCurrentAsset();
   state.root = root;
+  state.turret = bindTurret(root);
+  elements.turretPanel.hidden = !state.turret;
   state.clips = clips || [];
   scene.add(root);
   state.mixer = state.clips.length ? new THREE.AnimationMixer(root) : null;
@@ -187,9 +199,16 @@ function setAsset(root, clips, metadata) {
   fitModel();
   if (state.clips.length) selectClip(0);
   else updateTimeDisplay(0, 0);
+  if (state.turret) {
+    elements.turretMode.textContent = state.action ? "Clip" : "Manual";
+    syncTurretAngles();
+  }
 }
 
 function disposeCurrentAsset() {
+  if (state.manualPose) state.playing = state.manualPose.wasPlaying;
+  state.manualPose = null;
+  state.turret = null;
   if (state.action) state.action.stop();
   if (state.mixer && state.root) state.mixer.uncacheRoot(state.root);
   if (state.skeleton) {
@@ -235,6 +254,10 @@ function populateClips() {
 
 function selectClip(index) {
   if (!state.mixer || !state.clips[index]) return;
+  if (state.manualPose) {
+    state.playing = state.manualPose.wasPlaying;
+    leaveManualPose();
+  }
   state.action?.stop();
   state.clipIndex = index;
   const clip = state.clips[index];
@@ -264,9 +287,52 @@ function applyLoopSetting() {
   }
 }
 
+function setAngle(input, output, angle) {
+  const label = angle + "°";
+  if (output.value !== label) {
+    output.value = label;
+    input.setAttribute("aria-valuetext", angle + " degrees");
+  }
+  if (input.valueAsNumber !== angle) input.valueAsNumber = angle;
+}
+
+function syncTurretAngles() {
+  setAngle(elements.turretYaw, elements.turretYawValue, state.turret.yaw);
+  setAngle(elements.turretPitch, elements.turretPitchValue, state.turret.pitch);
+}
+
+function poseTurret(reset = false) {
+  if (!state.turret) return;
+  if (state.action && !state.manualPose) {
+    state.manualPose = { wasPlaying: state.playing };
+    // Stop releases every animated property, including barrel displacement
+    // during recoil. Keep the playhead for scrubbing and resuming the clip.
+    const time = state.action.time;
+    togglePlayback(false);
+    state.action.stop();
+    state.action.time = time;
+    elements.turretMode.textContent = "Manual";
+  }
+  const turn = reset ? 0 : elements.turretYaw.valueAsNumber;
+  const tilt = reset ? 0 : elements.turretPitch.valueAsNumber;
+  state.turret.pose(turn, tilt);
+  setAngle(elements.turretYaw, elements.turretYawValue, turn);
+  setAngle(elements.turretPitch, elements.turretPitchValue, tilt);
+}
+
+function leaveManualPose() {
+  if (!state.manualPose) return;
+  state.turret.reset();
+  state.manualPose = null;
+  state.action.play();
+  state.action.paused = !state.playing;
+  elements.turretMode.textContent = "Clip";
+}
+
 function togglePlayback(force) {
   if (!state.action) return;
   state.playing = typeof force === "boolean" ? force : !state.playing;
+  if (state.playing) leaveManualPose();
   state.action.paused = !state.playing;
   syncPlayButton();
 }
@@ -296,6 +362,7 @@ function syncDirectionButton() {
 
 function seekTo(seconds) {
   if (!state.action) return;
+  leaveManualPose();
   const end = state.duration;
   const next = elements.loopToggle.checked ? ((seconds % end) + end) % end : THREE.MathUtils.clamp(seconds, 0, end);
   state.action.time = next;
@@ -429,7 +496,10 @@ function fitModel(view = "iso") {
   state.bounds.getBoundingSphere(state.sphere);
   const center = state.sphere.center;
   const radius = Math.max(state.sphere.radius, 0.25);
-  const distance = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.76;
+  // Leave room for the head to swing and keep the fixed base above the
+  // playback controls, including on narrow portrait screens.
+  const framing = state.turret ? 0.86 / Math.min(1, camera.aspect) : 0.76;
+  const distance = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * framing;
   const vectors = {
     front: new THREE.Vector3(0, 0.12, 1),
     side: new THREE.Vector3(1, 0.12, 0),
@@ -440,7 +510,7 @@ function fitModel(view = "iso") {
   camera.position.copy(center).addScaledVector(direction, distance);
   camera.near = Math.max(distance / 1000, 0.01);
   camera.far = Math.max(distance * 50, 100);
-  camera.updateProjectionMatrix();
+  updateProjection();
   controls.target.copy(center);
   controls.update();
   grid.position.y = state.bounds.min.y;
@@ -556,13 +626,24 @@ function transactionDone(transaction) {
   });
 }
 
+function updateProjection() {
+  if (state.turret && state.clips.length) {
+    const { clientWidth: width, clientHeight: height } = elements.stage;
+    if (width && height) {
+      camera.setViewOffset(width, height, 0, Math.min(28, height * 0.06), width, height);
+      return;
+    }
+  }
+  camera.clearViewOffset();
+}
+
 function resize() {
   const width = elements.stage.clientWidth;
   const height = elements.stage.clientHeight;
   if (!width || !height) return;
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
-  camera.updateProjectionMatrix();
+  updateProjection();
 }
 
 function animate() {
@@ -575,6 +656,7 @@ function animate() {
     elements.timeline.value = String(Math.round((state.action.time / state.duration) * 1000));
     updateTimeDisplay(state.action.time, state.duration);
   }
+  if (state.turret && state.action && !state.manualPose) syncTurretAngles();
   controls.autoRotate = elements.rotateToggle.checked;
   controls.autoRotateSpeed = 1.4;
   controls.update();
@@ -590,6 +672,9 @@ function animate() {
   }
 }
 
+elements.turretYaw.addEventListener("input", () => poseTurret());
+elements.turretPitch.addEventListener("input", () => poseTurret());
+elements.turretReset.addEventListener("click", () => poseTurret(true));
 elements.fileInput.addEventListener("change", () => handleFiles(elements.fileInput.files));
 elements.clipSelect.addEventListener("change", () => selectClip(Number(elements.clipSelect.value)));
 elements.playButton.addEventListener("click", () => togglePlayback());
@@ -646,6 +731,7 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     togglePlayback();
   }
+  if (event.target.matches?.("input, select")) return;
   if (event.code === "ArrowLeft") stepFrame(-1);
   if (event.code === "ArrowRight") stepFrame(1);
 });
