@@ -1,4 +1,4 @@
-const CACHE = "rigcheck-v0.5.3";
+const CACHE = "rigcheck-v0.5.4";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -13,6 +13,7 @@ const APP_SHELL = [
   "./firebase-auth.js",
   "./cloud-library.js",
   "./asset-library.js",
+  "./lib/turret-pose.js",
   "./lib/model-schema.js",
   "./lib/asset-library-model.js",
   "./lib/asset-library-api.js",
